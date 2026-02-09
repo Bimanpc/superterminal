@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI LLM SSH Terminal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Xterm.js CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/xterm/css/xterm.css" />
+  <script src="https://unpkg.com/xterm/lib/xterm.js"></script>
+  <script src="https://unpkg.com/xterm-addon-fit/lib/xterm-addon-fit.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --bg-alt: #11131a;
+      --border: #1f2833;
+      --accent: #66fcf1;
+      --accent-soft: rgba(102, 252, 241, 0.12);
+      --fg: #c5c6c7;
+      --fg-muted: #7f8c8d;
+      --tab-active-bg: #151821;
+      --tab-hover-bg: #181b25;
+      --danger: #ff4b5c;
+      --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at top, #141824 0, #050608 55%);
+      color: var(--fg);
+      font-family: var(--font-ui);
+      overflow: hidden;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .titlebar {
+      height: 32px;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      background: linear-gradient(to right, #050608, #10121a);
+      border-bottom: 1px solid var(--border);
+      -webkit-app-region: drag;
+      user-select: none;
+    }
+
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .traffic-lights {
+      display: flex;
+      gap: 6px;
+      margin-right: 8px;
+    }
+
+    .traffic-light {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #3a3a3a;
+    }
+
+    .traffic-light.red { background: #ff5f57; }
+    .traffic-light.yellow { background: #febc2e; }
+    .traffic-light.green { background: #28c840; }
+
+    .titlebar-title {
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    .titlebar-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+    }
+
+    .main {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .tabbar {
+      display: flex;
+      align-items: center;
+      padding: 4px 6px;
+      background: rgba(5, 6, 8, 0.96);
+      border-bottom: 1px solid var(--border);
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--fg-muted);
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .tab:hover {
+      background: var(--tab-hover-bg);
+      color: var(--fg);
+    }
+
+    .tab.active {
+      background: var(--tab-active-bg);
+      color: var(--fg);
+      border-color: var(--accent-soft);
+    }
+
+    .tab .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2ecc71;
+      box-shadow: 0 0 6px rgba(46, 204, 113, 0.7);
+    }
+
+    .tab .status-dot.disconnected {
+      background: var(--danger);
+      box-shadow: 0 0 6px rgba(255, 75, 92, 0.7);
+    }
+
+    .tab .host {
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tab .close {
+      font-size: 12px;
+      opacity: 0.6;
+      padding: 0 2px;
+    }
+
+    .tab .close:hover {
+      opacity: 1;
+    }
+
+    .tabbar-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(10, 12, 18, 0.9);
+      color: var(--fg-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-soft);
+    }
+
+    .statusline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 10px;
+      font-size: 11px;
+      color: var(--fg-muted);
+      background: #050608;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .statusline span.label {
+      color: var(--fg-muted);
+    }
+
+    .statusline span.value {
+      color: var(--fg);
+    }
+
+    .statusline .sep {
+      opacity: 0.4;
+    }
+
+    .statusline .ai-indicator {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ai-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(102, 252, 241, 0.9);
+    }
+
+    .ai-label {
+      font-size: 11px;
+      color: var(--accent);
+    }
+
+    .content {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      background: radial-gradient(circle at top left, #151821 0, #050608 55%);
+    }
+
+    .sidebar {
+      width: 220px;
+      border-right: 1px solid var(--border);
+      background: rgba(5, 6, 8, 0.96);
+      display: flex;
+      flex-direction: column;
+      padding: 8px;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .sidebar-section {
+      background: rgba(10, 12, 18, 0.9);
+      border-radius: 8px;
+      border: 1px solid rgba(31, 40, 51, 0.9);
+      padding: 8px;
+    }
+
+    .sidebar-section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    .sidebar-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 6px;
+    }
+
+    .sidebar-field label {
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .sidebar-field input,
+    .sidebar-field select {
+      background: #050608;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      padding: 4px 6px;
+      color: var(--fg);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .sidebar-field input:focus,
+    .sidebar-field select:focus {
+      border-color: var(--accent-soft);
+      box-shadow: 0 0 0 1px rgba(102, 252, 241, 0.15);
+    }
+
+    .sidebar-connect-btn {
+      width: 100%;
+      margin-top: 4px;
+      padding: 6px 0;
+      border-radius: 6px;
+      border: 1px solid var(--accent-soft);
+      background: linear-gradient(135deg, #0b0c10, #10131f);
+      color: var(--accent);
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.12s ease, border-color 0.12s ease, transform 0.05s ease;
+    }
+
+    .sidebar-connect-btn:hover {
+      background: linear-gradient(135deg, #10131f, #141824);
+      border-color: var(--accent);
+    }
+
+    .sidebar-connect-btn:active {
+      transform: translateY(1px);
+    }
+
+    .sidebar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 120px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .sidebar-list-item {
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: rgba(5, 6, 8, 0.9);
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .sidebar-list-item:hover {
+      border-color: var(--accent-soft);
+      color: var(--fg);
+    }
+
+    .sidebar-list-item span.host {
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sidebar-list-item span.meta {
+      opacity: 0.7;
+    }
+
+    .terminal-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+    }
+
+    .terminal-tabs {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .terminal-pane {
+      position: absolute;
+      inset: 0;
+      display: none;
+    }
+
+    .terminal-pane.active {
+      display: block;
+    }
+
+    .terminal {
+      width: 100%;
+      height: 100%;
+    }
+
+    .overlay-message {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(5, 6, 8, 0.9);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--fg-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .overlay-message.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .overlay-message .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 6px rgba(102, 252, 241, 0.9);
+    }
+
+    .footer {
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      font-size: 11px;
+      color: var(--fg-muted);
+      background: #050608;
+      border-top: 1px solid var(--border);
+    }
+
+    .footer span.key-hint {
+      margin-right: 10px;
+    }
+
+    .footer span.key {
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #0b0c10;
+      font-size: 10px;
+      color: var(--fg);
+    }
+
+    @media (max-width: 900px) {
+      .sidebar {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="titlebar">
+    <div class="titlebar-left">
+      <div class="traffic-lights">
+        <div class="traffic-light red"></div>
+        <div class="traffic-light yellow"></div>
+        <div class="traffic-light green"></div>
+      </div>
+      <span class="titlebar-title">AI LLM SSH Terminal</span>
+    </div>
+    <div class="titlebar-right">
+      <span>Profile: <strong>default</strong></span>
+      <span class="pill">LLM-ASSIST</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="tabbar" id="tabbar">
+      <!-- Tabs injected here -->
+      <div class="tabbar-actions">
+        <button class="icon-btn" id="btn-new-tab" title="New SSH session">+</button>
+      </div>
+    </div>
+
+    <div class="statusline" id="statusline">
+      <span class="label">Host:</span>
+      <span class="value" id="status-host">–</span>
+      <span class="sep">•</span>
+      <span class="label">User:</span>
+      <span class="value" id="status-user">–</span>
+      <span class="sep">•</span>
+      <span class="label">Latency:</span>
+      <span class="value" id="status-latency">–</span>
+      <div class="ai-indicator">
+        <div class="ai-dot"></div>
+        <span class="ai-label">AI inline assist ready</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-section-title">Quick connect</div>
+          <div class="sidebar-field">
+            <label for="qc-host">Host</label>
+            <input id="qc-host" type="text" placeholder="user@host or host" value="root@localhost" />
+          </div>
+          <div class="sidebar-field">
+            <label for="qc-port">Port</label>
+            <input id="qc-port" type="number" min="1" max="65535" value="22" />
+          </div>
+          <div class="sidebar-field">
+            <label for="qc-auth">Auth</label>
+            <select id="qc-auth">
+              <option value="agent">SSH Agent</option>
+              <option value="password">Password</option>
+              <option value="key">Private key</option>
+            </select>
+          </div>
+          <button class="sidebar-connect-btn" id="btn-quick-connect">
+            <span>Connect</span>
+          </button>
+        </div>
+
+        <div class="sidebar-section">
+          <div class="sidebar-section-title">Recent hosts</div>
+          <div class="sidebar-list" id="recent-list">
+            <!-- Example static entries -->
+            <div class="sidebar-list-item" data-host="root@localhost" data-port="22">
+              <span class="host">root@localhost</span>
+              <span class="meta">22 • local</span>
+            </div>
+            <div class="sidebar-list-item" data-host="dev@10.0.0.12" data-port="22">
+              <span class="host">dev@10.0.0.12</span>
+              <span class="meta">22 • staging</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <div class="sidebar-section-title">Session tools</div>
+          <div style="font-size: 11px; color: var(--fg-muted); display: flex; flex-direction: column; gap: 4px;">
+            <span>• <strong>Ctrl+Shift+T</strong> new tab</span>
+            <span>• <strong>Ctrl+Shift+W</strong> close tab</span>
+            <span>• <strong>Ctrl+Shift+L</strong> clear</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="terminal-container">
+        <div class="terminal-tabs" id="terminal-tabs">
+          <!-- Terminal panes injected here -->
+        </div>
+        <div class="overlay-message" id="overlay-message">
+          <div class="dot"></div>
+          <span id="overlay-text">Connected</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>
+      <span class="key-hint">New tab:</span>
+      <span class="key">Ctrl</span> + <span class="key">Shift</span> + <span class="key">T</span>
+      <span class="key-hint" style="margin-left: 10px;">Close tab:</span>
+      <span class="key">Ctrl</span> + <span class="key">Shift</span> + <span class="key">W</span>
+    </div>
+    <div>Theme: Tabby-like • Backend: custom SSH bridge</div>
+  </div>
+</div>
+
+<script>
+  // --- CONFIG: adjust to your backend ---
+  const BACKEND_WS_URL = "wss://your-backend.example.com/ssh"; // e.g. wss://host/ssh?sessionId=...
+
+  // --- State ---
+  const sessions = new Map(); // sessionId -> { term, fitAddon, ws, host, user, latency }
+  let activeSessionId = null;
+  let sessionCounter = 1;
+
+  const tabbar = document.getElementById("tabbar");
+  const terminalTabs = document.getElementById("terminal-tabs");
+  const statusHost = document.getElementById("status-host");
+  const statusUser = document.getElementById("status-user");
+  const statusLatency = document.getElementById("status-latency");
+  const overlay = document.getElementById("overlay-message");
+  const overlayText = document.getElementById("overlay-text");
+
+  const btnNewTab = document.getElementById("btn-new-tab");
+  const btnQuickConnect = document.getElementById("btn-quick-connect");
+  const qcHost = document.getElementById("qc-host");
+  const qcPort = document.getElementById("qc-port");
+  const qcAuth = document.getElementById("qc-auth");
+  const recentList = document.getElementById("recent-list");
+
+  // --- Helpers ---
+  function showOverlay(msg) {
+    overlayText.textContent = msg;
+    overlay.classList.add("visible");
+    setTimeout(() => overlay.classList.remove("visible"), 1800);
+  }
+
+  function parseHost(input) {
+    // "user@host" or "host"
+    const atIdx = input.indexOf("@");
+    if (atIdx === -1) {
+      return { user: null, host: input };
+    }
+    return {
+      user: input.slice(0, atIdx),
+      host: input.slice(atIdx + 1)
+    };
+  }
+
+  function createSessionId() {
+    return "sess-" + (sessionCounter++);
+  }
+
+  function createTabElement(sessionId, label) {
+    const tab = document.createElement("div");
+    tab.className = "tab";
+    tab.dataset.sessionId = sessionId;
+
+    const dot = document.createElement("div");
+    dot.className = "status-dot";
+    tab.appendChild(dot);
+
+    const hostSpan = document.createElement("span");
+    hostSpan.className = "host";
+    hostSpan.textContent = label;
+    tab.appendChild(hostSpan);
+
+    const close = document.createElement("span");
+    close.className = "close";
+    close.textContent = "×";
+    close.title = "Close session";
+    tab.appendChild(close);
+
+    // Insert before actions
+    const actions = tabbar.querySelector(".tabbar-actions");
+    tabbar.insertBefore(tab, actions);
+
+    tab.addEventListener("click", (e) => {
+      if (e.target === close) {
+        closeSession(sessionId);
+      } else {
+        setActiveSession(sessionId);
+      }
+    });
+
+    return tab;
+  }
+
+  function createTerminalPane(sessionId) {
+    const pane = document.createElement("div");
+    pane.className = "terminal-pane";
+    pane.dataset.sessionId = sessionId;
+
+    const termDiv = document.createElement("div");
+    termDiv.className = "terminal";
+    pane.appendChild(termDiv);
+
+    terminalTabs.appendChild(pane);
+    return { pane, termDiv };
+  }
+
+  function setActiveSession(sessionId) {
+    if (!sessions.has(sessionId)) return;
+    activeSessionId = sessionId;
+
+    // Tabs
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.classList.toggle("active", tab.dataset.sessionId === sessionId);
+    });
+
+    // Panes
+    document.querySelectorAll(".terminal-pane").forEach(pane => {
+      pane.classList.toggle("active", pane.dataset.sessionId === sessionId);
+    });
+
+    const sess = sessions.get(sessionId);
+    statusHost.textContent = sess.host || "–";
+    statusUser.textContent = sess.user || "–";
+    statusLatency.textContent = sess.latency != null ? sess.latency + " ms" : "–";
+
+    // Fit terminal
+    setTimeout(() => {
+      sess.fitAddon.fit();
+      sess.term.focus();
+    }, 0);
+  }
+
+  function closeSession(sessionId) {
+    const sess = sessions.get(sessionId);
+    if (!sess) return;
+
+    // Close WS
+    if (sess.ws && sess.ws.readyState === WebSocket.OPEN) {
+      sess.ws.close();
+    }
+
+    // Dispose term
+    sess.term.dispose();
+
+    // Remove DOM
+    const tab = tabbar.querySelector(`.tab[data-session-id="${sessionId}"]`);
+    if (tab) tab.remove();
+    const pane = terminalTabs.querySelector(`.terminal-pane[data-session-id="${sessionId}"]`);
+    if (pane) pane.remove();
+
+    sessions.delete(sessionId);
+
+    if (activeSessionId === sessionId) {
+      const first = sessions.keys().next();
+      if (!first.done) {
+        setActiveSession(first.value);
+      } else {
+        activeSessionId = null;
+        statusHost.textContent = "–";
+        statusUser.textContent = "–";
+        statusLatency.textContent = "–";
+      }
+    }
+  }
+
+  function markSessionDisconnected(sessionId) {
+    const tab = tabbar.querySelector(`.tab[data-session-id="${sessionId}"] .status-dot`);
+    if (tab) tab.classList.add("disconnected");
+  }
+
+  function updateLatency(sessionId, latency) {
+    const sess = sessions.get(sessionId);
+    if (!sess) return;
+    sess.latency = latency;
+    if (activeSessionId === sessionId) {
+      statusLatency.textContent = latency + " ms";
+    }
+  }
+
+  // --- Core: create SSH session ---
+  function createSshSession({ hostInput, port, auth }) {
+    const { user, host } = parseHost(hostInput.trim());
+    if (!host) {
+      showOverlay("Invalid host");
+      return;
+    }
+
+    const sessionId = createSessionId();
+    const label = user ? `${user}@${host}` : host;
+
+    const tab = createTabElement(sessionId, label);
+    const { pane, termDiv } = createTerminalPane(sessionId);
+
+    const term = new Terminal({
+      fontFamily: "JetBrains Mono, Fira Code, Menlo, monospace",
+      fontSize: 13,
+      theme: {
+        background: "#050608",
+        foreground: "#c5c6c7",
+        cursor: "#66fcf1",
+        cursorAccent: "#050608",
+        selection: "rgba(102, 252, 241, 0.25)",
+        black: "#000000",
+        red: "#ff4b5c",
+        green: "#2ecc71",
+        yellow: "#f1c40f",
+        blue: "#3498db",
+        magenta: "#9b59b6",
+        cyan: "#1abc9c",
+        white: "#ecf0f1",
+        brightBlack: "#7f8c8d",
+        brightRed: "#ff6b81",
+        brightGreen: "#2ecc71",
+        brightYellow: "#f1c40f",
+        brightBlue: "#3498db",
+        brightMagenta: "#9b59b6",
+        brightCyan: "#1abc9c",
+        brightWhite: "#ffffff"
+      },
+      cursorBlink: true,
+      scrollback: 5000,
+      disableStdin: false,
+      allowProposedApi: true
+    });
+
+    const fitAddon = new FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(termDiv);
+    fitAddon.fit();
+
+    const wsUrl = `${BACKEND_WS_URL}?sessionId=${encodeURIComponent(sessionId)}&host=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}&user=${encodeURIComponent(user || "")}&auth=${encodeURIComponent(auth)}`;
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (e) {
+      term.writeln("\x1b[31mFailed to open WebSocket to backend.\x1b[0m");
+      markSessionDisconnected(sessionId);
+      return;
+    }
+
+    const sess = {
+      term,
+      fitAddon,
+      ws,
+      host,
+      user: user || "",
+      latency: null,
+      lastPing: null
+    };
+    sessions.set(sessionId, sess);
+
+    // Terminal -> WS
+    term.onData(data => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "stdin", data }));
+      }
+    });
+
+    // Resize
+    const handleResize = () => {
+      if (!sessions.has(sessionId)) return;
+      fitAddon.fit();
+      const cols = term.cols;
+      const rows = term.rows;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "resize", cols, rows }));
+      }
+    };
+    window.addEventListener("resize", handleResize);
+
+    // WS -> Terminal
+    ws.addEventListener("open", () => {
+      showOverlay(`Connected: ${label}`);
+      term.focus();
+      // Initial resize
+      handleResize();
+      // Optional: send a ping for latency
+      sess.lastPing = performance.now();
+      ws.send(JSON.stringify({ type: "ping", ts: sess.lastPing }));
+    });
+
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        // raw data
+        term.write(event.data);
+        return;
+      }
+
+      if (msg.type === "stdout") {
+        term.write(msg.data);
+      } else if (msg.type === "exit") {
+        term.writeln("\r\n\x1b[31m[Session closed]\x1b[0m");
+        markSessionDisconnected(sessionId);
+      } else if (msg.type === "pong" && typeof msg.ts === "number") {
+        const now = performance.now();
+        const latency = Math.round(now - msg.ts);
+        updateLatency(sessionId, latency);
+      } else if (msg.type === "banner") {
+        term.writeln(msg.data);
+      } else if (msg.type === "error") {
+        term.writeln("\x1b[31m[Error] " + msg.message + "\x1b[0m");
+      }
+    });
+
+    ws.addEventListener("close", () => {
+      markSessionDisconnected(sessionId);
+      window.removeEventListener("resize", handleResize);
+    });
+
+    ws.addEventListener("error", () => {
+      term.writeln("\x1b[31m[WebSocket error]\x1b[0m");
+      markSessionDisconnected(sessionId);
+    });
+
+    setActiveSession(sessionId);
+  }
+
+  // --- UI wiring ---
+  btnNewTab.addEventListener("click", () => {
+    const hostInput = qcHost.value || "localhost";
+    const port = qcPort.value || 22;
+    const auth = qcAuth.value || "agent";
+    createSshSession({ hostInput, port, auth });
+  });
+
+  btnQuickConnect.addEventListener("click", () => {
+    const hostInput = qcHost.value || "localhost";
+    const port = qcPort.value || 22;
+    const auth = qcAuth.value || "agent";
+    createSshSession({ hostInput, port, auth });
+  });
+
+  recentList.addEventListener("click", (e) => {
+    const item = e.target.closest(".sidebar-list-item");
+    if (!item) return;
+    const hostInput = item.dataset.host;
+    const port = item.dataset.port || 22;
+    const auth = qcAuth.value || "agent";
+    createSshSession({ hostInput, port, auth });
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && e.code === "KeyT") {
+      e.preventDefault();
+      const hostInput = qcHost.value || "localhost";
+      const port = qcPort.value || 22;
+      const auth = qcAuth.value || "agent";
+      createSshSession({ hostInput, port, auth });
+    } else if (e.ctrlKey && e.shiftKey && e.code === "KeyW") {
+      e.preventDefault();
+      if (activeSessionId) {
+        closeSession(activeSessionId);
+      }
+    } else if (e.ctrlKey && e.shiftKey && e.code === "KeyL") {
+      e.preventDefault();
+      if (activeSessionId && sessions.has(activeSessionId)) {
+        sessions.get(activeSessionId).term.clear();
+      }
+    }
+  });
+
+  // Initial dummy tab (local shell placeholder)
+  window.addEventListener("load", () => {
+    // You can auto-open a default session here if desired
+    // createSshSession({ hostInput: "root@localhost", port: 22, auth: "agent" });
+  });
+</script>
+</body>
+</html>
